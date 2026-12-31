@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "karaoke-anything"
+version = "0.1.0"
+description = "Turn any song file into karaoke with one command."
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.12"
+dependencies = [
+    "stem-fission",
+    "tinyasr",
+]
+
+[project.scripts]
+karaoke = "karaoke.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"karaoke.web" = ["*.html"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "slow: end-to-end tests that run real model inference",
+]
+addopts = "-m 'not slow'"

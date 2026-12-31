@@ -1,0 +1,550 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>karaoke-anything</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0b0b0e; --surface: #141419; --surface-raised: #1b1b22;
+      --border: #262630; --border-strong: #3a3a48; --track: #646476;
+      --ink: #f3f1ec; --muted: #9896a3; --accent: #f2a93b; --danger: #e47163;
+      --font-sans: "SF Pro Display", "Segoe UI", system-ui, -apple-system, sans-serif;
+      --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+      --radius: 10px;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    [hidden] { display: none !important; }
+    html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--ink); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+    body { min-height: 100dvh; display: grid; grid-template-rows: auto 1fr; background-image: radial-gradient(ellipse 68% 36% at 50% -12%, rgba(242, 169, 59, 0.065), transparent 72%); }
+    .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+    :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+    .mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
+
+    .topbar { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.9rem clamp(1rem, 3vw, 2.25rem); min-height: 3.75rem; border-bottom: 1px solid var(--border); background: rgba(11, 11, 14, 0.9); backdrop-filter: blur(8px); }
+    .topbar-left { display: flex; align-items: baseline; gap: 0.85rem; min-width: 0; }
+    .brand-tag { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.14em; text-transform: uppercase; color: var(--accent); flex-shrink: 0; }
+    .topbar-title { margin: 0; font-size: clamp(0.95rem, 1.4vw, 1.12rem); font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .topbar-actions { display: flex; align-items: center; gap: 0.6rem; flex-shrink: 0; }
+    .btn, .btn-link { appearance: none; display: inline-flex; align-items: center; justify-content: center; gap: 0.45rem; min-height: 2.35rem; padding: 0 0.95rem; border-radius: 7px; border: 1px solid var(--border-strong); background: var(--surface); color: var(--ink); font: 500 0.86rem/1 var(--font-sans); text-decoration: none; cursor: pointer; transition: border-color 140ms ease, background-color 140ms ease; }
+    .btn:hover, .btn-link:hover { border-color: var(--muted); background: var(--surface-raised); }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #0b0b0e; font-weight: 600; }
+    .btn-primary:hover { background: #f6b958; border-color: #f6b958; color: #0b0b0e; }
+
+    .workspace { display: grid; min-height: 0; width: 100%; }
+    .view-center { display: grid; place-items: center; padding: clamp(1.25rem, 4vw, 3rem) clamp(1rem, 3vw, 2rem); }
+    .drop-shell { width: min(100%, 36rem); display: grid; gap: 1.25rem; }
+    .drop-intro { display: grid; gap: 0.4rem; }
+    .drop-headline { margin: 0; font-size: clamp(1.6rem, 3.2vw, 2.2rem); font-weight: 600; letter-spacing: -0.028em; line-height: 1.15; }
+    .drop-sub { margin: 0; color: var(--muted); font-size: 0.96rem; line-height: 1.5; }
+    .dropzone { display: grid; justify-items: center; gap: 1rem; padding: clamp(2rem, 6vw, 3.25rem) 1.5rem; border-radius: var(--radius); border: 1px dashed var(--border-strong); background: var(--surface); text-align: center; transition: border-color 150ms ease, background-color 150ms ease; }
+    .dropzone.is-over { border-style: solid; border-color: var(--accent); background: color-mix(in srgb, var(--surface) 88%, var(--accent) 12%); }
+    .drop-icon { width: 44px; height: 44px; color: var(--accent); opacity: 0.92; }
+    .drop-copy { margin: 0; font-size: 1rem; font-weight: 500; }
+    .drop-formats { margin: 0; font-size: 0.78rem; letter-spacing: 0.06em; color: var(--muted); }
+    .drop-controls { display: flex; align-items: center; justify-content: space-between; gap: 1rem; padding: 0.85rem 1.05rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); }
+    .drop-controls label { font-size: 0.88rem; color: var(--muted); }
+    .lang-select { min-height: 2.25rem; padding: 0.35rem 0.75rem; border-radius: 6px; border: 1px solid var(--border-strong); background: var(--bg); color: var(--ink); font: 500 0.88rem var(--font-sans); cursor: pointer; }
+    .alert { margin: 0; padding: 0.8rem 1rem; border-radius: 8px; border: 1px solid rgba(228, 113, 99, 0.45); background: rgba(228, 113, 99, 0.1); color: #f6b2a9; font-size: 0.9rem; line-height: 1.45; }
+
+    .proc-card { width: min(100%, 34rem); padding: clamp(1.4rem, 4vw, 2.1rem); border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); display: grid; gap: 1.35rem; }
+    .proc-header { display: flex; align-items: baseline; justify-content: space-between; gap: 1rem; }
+    .proc-title { margin: 0; font-size: 1.28rem; font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+    .proc-lang { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.1em; color: var(--muted); border: 1px solid var(--border-strong); border-radius: 4px; padding: 0.2rem 0.45rem; flex-shrink: 0; }
+    .stages { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.65rem; }
+    .stage-item { display: flex; align-items: center; gap: 0.75rem; padding: 0.7rem 0.85rem; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); color: var(--muted); font-size: 0.92rem; }
+    .stage-item[data-state="active"] { border-color: rgba(242, 169, 59, 0.55); color: var(--ink); }
+    .stage-item[data-state="done"] { color: var(--ink); border-color: var(--border-strong); }
+    .stage-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); flex-shrink: 0; }
+    .stage-item[data-state="active"] .stage-dot, .stage-item[data-state="done"] .stage-dot { background: var(--accent); }
+    .stage-num { color: var(--muted); font-size: 0.78rem; }
+    .stage-item[data-state="active"] .stage-num { color: var(--accent); }
+    .stage-state { margin-left: auto; font-size: 0.76rem; color: var(--muted); }
+    .progress-wrap { display: grid; gap: 0.6rem; }
+    .proc-meta { display: flex; align-items: center; justify-content: space-between; gap: 1rem; font-size: 0.85rem; color: var(--muted); }
+    .proc-meta p { margin: 0; }
+
+    /* Native <progress> per Modern Web Guidance (separate vendor blocks) */
+    progress { appearance: none; border: 0 solid; overflow: clip; inline-size: 100%; block-size: 0.5rem; border-radius: 999px; background: var(--border-strong); container-type: inline-size; --progress-bar-radius: 999px; --progress-bar-fill: var(--accent); --progress-bar-indeterminate-size: 30%; --progress-bar-indeterminate-animation-duration: 1.5s; }
+    progress:indeterminate { --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-animation-duration) infinite linear; }
+    progress::-webkit-progress-bar { background: transparent; }
+    progress::-webkit-progress-value { background: var(--progress-bar-fill); border-radius: var(--progress-bar-radius); transition: inline-size 0.25s ease; animation: var(--progress-bar-animation, revert-rule); }
+    progress::-moz-progress-bar { background: var(--progress-bar-fill); border-radius: var(--progress-bar-radius); transition: inline-size 0.25s ease; animation: var(--progress-bar-animation, revert-rule); }
+    @keyframes progress-bar-indeterminate {
+      from, to { inline-size: var(--progress-bar-indeterminate-size); margin-right: auto; }
+      from { translate: -100%; }
+      to { translate: 100cqi; }
+    }
+
+    .stage-shell { display: grid; grid-template-rows: 1fr auto; height: calc(100dvh - 3.75rem); min-height: 24rem; }
+    .lyrics-stage { overflow-y: auto; scroll-behavior: smooth; padding: 34vh clamp(1.25rem, 6vw, 4.5rem) 40vh; -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 84%, transparent 100%); mask-image: linear-gradient(to bottom, transparent 0%, #000 13%, #000 84%, transparent 100%); scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; }
+    .lyrics-list { width: min(100%, 54rem); margin-inline: auto; display: grid; gap: clamp(1rem, 2.2vw, 1.55rem); }
+    .line { appearance: none; border: 0; background: transparent; padding: 0.28rem 0.35rem; margin: 0; text-align: left; font-family: var(--font-sans); font-size: clamp(1.65rem, 3.2vw, 2.55rem); font-weight: 600; line-height: 1.38; letter-spacing: -0.022em; color: var(--ink); opacity: 0.48; cursor: pointer; border-radius: 6px; transition: opacity 220ms ease; }
+    .line:hover { opacity: 0.85; }
+    .line.is-past { opacity: 0.32; }
+    .line.is-future { opacity: 0.48; }
+    .line.is-active { opacity: 1; }
+    .word { --fill: 0%; display: inline; background-image: linear-gradient(90deg, var(--accent) var(--fill), var(--ink) var(--fill)); -webkit-background-clip: text; background-clip: text; color: transparent; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+    .lyrics-empty { margin: 0; text-align: center; color: var(--muted); font-size: 1.15rem; }
+
+    .deck { border-top: 1px solid var(--border); background: var(--surface); padding: 0.5rem clamp(1rem, 3vw, 2.25rem) clamp(0.85rem, 2vw, 1.15rem); display: grid; gap: 0.55rem; }
+    .viz-canvas { display: block; width: 100%; height: 32px; }
+    .deck-controls { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 0.85rem 1.35rem; }
+    .play-btn { width: 2.85rem; height: 2.85rem; border-radius: 50%; border: 0; background: var(--accent); color: #0b0b0e; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: background-color 140ms ease, transform 120ms ease; }
+    .play-btn:hover { background: #f6b958; }
+    .play-btn:active { transform: scale(0.96); }
+    .seek-group { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) 3.4rem; align-items: center; gap: 0.65rem; min-width: 0; }
+    .time-readout { font-size: 0.8rem; color: var(--muted); }
+    .time-readout.is-end { text-align: right; }
+    .vocals-group { display: flex; align-items: center; gap: 0.7rem; min-width: 15.5rem; }
+    .vocals-label { font-size: 0.82rem; color: var(--muted); white-space: nowrap; }
+    .vocals-slider-wrap { flex: 1; min-width: 6.5rem; }
+    .vocals-readout { width: 2.8rem; text-align: right; font-size: 0.8rem; color: var(--ink); flex-shrink: 0; }
+
+    /* Native <input type="range"> per Modern Web Guidance (separate vendor blocks) */
+    input[type="range"] { --slider-track-size: 0.34rem; --slider-thumb-size: 0.95rem; --slider-track-radius: 999px; --slider-thumb-radius: 50%; --slider-track-color: var(--track); --slider-fill-color: var(--accent); --slider-thumb-color: var(--ink); --slider-direction: to right; --attr-min: attr(min type(<number>), 0); --attr-max: attr(max type(<number>), 100); --control-value: attr(value type(<number>), 0); --slider-progress: calc(progress(var(--control-value), var(--attr-min), var(--attr-max)) * 100%); appearance: none; inline-size: 100%; block-size: 2.5rem; margin: 0; padding: 0; border: 0; background: transparent; cursor: pointer; }
+    input[type="range"]:disabled { opacity: 0.4; cursor: not-allowed; }
+    @supports not (opacity: progress(1, 0, 100)) {
+      input[type="range"] { --slider-progress: calc((var(--control-value) - var(--attr-min)) / (var(--attr-max) - var(--attr-min)) * 100%); }
+    }
+    input[type="range"]::-webkit-slider-runnable-track { block-size: var(--slider-track-size); border: 0; border-radius: var(--slider-track-radius); background: linear-gradient(var(--slider-direction), var(--slider-fill-color) var(--slider-progress), var(--slider-track-color) var(--slider-progress)); }
+    input[type="range"]::-webkit-slider-thumb { -webkit-appearance: none; appearance: none; inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size); margin-block-start: calc((var(--slider-track-size) - var(--slider-thumb-size)) / 2); border: 0; border-radius: var(--slider-thumb-radius); background: var(--slider-thumb-color); }
+    input[type="range"]::-moz-range-track { block-size: var(--slider-track-size); border: 0; border-radius: var(--slider-track-radius); background: var(--slider-track-color); }
+    input[type="range"]::-moz-range-progress { block-size: var(--slider-track-size); border-radius: var(--slider-track-radius); background: var(--slider-fill-color); }
+    input[type="range"]::-moz-range-thumb { inline-size: var(--slider-thumb-size); block-size: var(--slider-thumb-size); border: 0; border-radius: var(--slider-thumb-radius); background: var(--slider-thumb-color); }
+    input[type="range"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+    @media (max-width: 820px) { .deck-controls { grid-template-columns: auto minmax(0, 1fr); } .vocals-group { grid-column: 1 / -1; min-width: 0; } }
+    @media (max-width: 520px) { .topbar { flex-wrap: wrap; gap: 0.55rem 0.75rem; } .brand-tag { display: none; } .drop-controls { flex-direction: column; align-items: stretch; } .seek-group { grid-template-columns: 2.9rem minmax(0, 1fr) 2.9rem; gap: 0.45rem; } .lyrics-stage { padding-block: 28vh 34vh; } }
+    @media (prefers-reduced-motion: reduce) {
+      progress { --progress-bar-indeterminate-animation-duration: 10s; }
+      .lyrics-stage { scroll-behavior: auto; }
+      .btn, .btn-link, .dropzone, .line, .play-btn { transition: none; }
+      progress::-webkit-progress-value { transition: none; }
+      progress::-moz-progress-bar { transition: none; }
+    }
+    @media (forced-colors: active) {
+      .word { background: none; -webkit-background-clip: border-box; background-clip: border-box; color: CanvasText; }
+      .word.is-sung { color: Highlight; text-decoration: underline; }
+      .play-btn, .btn-primary { border: 1px solid ButtonText; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-left">
+      <span class="brand-tag" aria-hidden="true">KARAOKE</span>
+      <h1 class="topbar-title" id="topbar-title">karaoke-anything</h1>
+    </div>
+    <div class="topbar-actions" id="stage-actions" hidden>
+      <a class="btn-link" id="lrc-download" href="#" download>Download .lrc</a>
+      <button type="button" class="btn" id="new-song-btn">New song</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="view-center" id="view-drop" aria-label="Upload song">
+      <div class="drop-shell">
+        <div class="drop-intro">
+          <h2 class="drop-headline">Strip the vocals. Keep the stage.</h2>
+          <p class="drop-sub">Local stem separation and word-timed lyrics on your machine. Nothing leaves localhost.</p>
+        </div>
+        <div class="dropzone" id="dropzone">
+          <svg class="drop-icon" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M6 26h4l3-10 5 20 5-26 5 28 4-16 4 8 3-4h3" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <p class="drop-copy">Drop an audio file here</p>
+          <input type="file" id="file-input" accept=".mp3,.wav,.m4a,.ogg,.flac,audio/*" hidden>
+          <button type="button" class="btn btn-primary" id="pick-btn">Choose audio file</button>
+          <p class="drop-formats mono">MP3 · WAV · M4A · OGG · FLAC · MAX 200 MB</p>
+        </div>
+        <div class="drop-controls">
+          <label for="lang-select">Lyrics language</label>
+          <select id="lang-select" class="lang-select">
+            <option value="en" selected>English (en)</option><option value="es">Spanish (es)</option><option value="it">Italian (it)</option>
+            <option value="pt">Portuguese (pt)</option><option value="fr">French (fr)</option><option value="de">German (de)</option>
+            <option value="tr">Turkish (tr)</option><option value="ru">Russian (ru)</option><option value="ja">Japanese (ja)</option>
+            <option value="ko">Korean (ko)</option><option value="zh">Chinese (zh)</option>
+          </select>
+        </div>
+        <p class="alert" id="drop-error" role="alert" hidden></p>
+      </div>
+    </section>
+
+    <section class="view-center" id="view-processing" aria-label="Processing song" hidden>
+      <div class="proc-card">
+        <div class="proc-header">
+          <h2 class="proc-title" id="proc-title">Preparing track</h2>
+          <span class="proc-lang mono" id="proc-lang">EN</span>
+        </div>
+        <ol class="stages">
+          <li class="stage-item" id="stage-sep" data-state="pending"><span class="stage-dot" aria-hidden="true"></span><span class="stage-num mono">01</span><span>Separate vocals</span><span class="stage-state mono" id="stage-sep-state">Waiting</span></li>
+          <li class="stage-item" id="stage-asr" data-state="pending"><span class="stage-dot" aria-hidden="true"></span><span class="stage-num mono">02</span><span>Transcribe lyrics</span><span class="stage-state mono" id="stage-asr-state">Waiting</span></li>
+        </ol>
+        <div class="progress-wrap">
+          <label for="job-progress" class="sr-only">Processing progress</label>
+          <progress id="job-progress" max="100"></progress>
+          <div class="proc-meta"><p id="job-status-msg" role="status" aria-live="polite">Queued</p><span class="mono" id="job-pct">0%</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="stage-shell" id="view-stage" aria-label="Karaoke stage" hidden>
+      <div class="lyrics-stage" id="lyrics-stage"><div class="lyrics-list" id="lyrics-list"></div></div>
+      <div class="deck">
+        <canvas class="viz-canvas" id="viz-canvas" aria-hidden="true"></canvas>
+        <div class="deck-controls">
+          <button type="button" class="play-btn" id="play-btn" aria-label="Play">
+            <svg id="icon-play" width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M5 3.2L14.8 9 5 14.8V3.2z"/></svg>
+            <svg id="icon-pause" width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true" hidden><rect x="4" y="3" width="3.6" height="12" rx="1"/><rect x="10.4" y="3" width="3.6" height="12" rx="1"/></svg>
+          </button>
+          <div class="seek-group">
+            <span class="time-readout mono" id="time-cur">0:00</span>
+            <label for="seek-slider" class="sr-only">Playback position</label>
+            <input type="range" id="seek-slider" min="0" max="100" step="0.05" value="0">
+            <span class="time-readout is-end mono" id="time-dur">0:00</span>
+          </div>
+          <div class="vocals-group">
+            <label class="vocals-label" for="vocals-slider">Bring vocals back</label>
+            <div class="vocals-slider-wrap"><input type="range" id="vocals-slider" min="0" max="100" step="1" value="0"></div>
+            <output class="vocals-readout mono" id="vocals-readout" for="vocals-slider">0%</output>
+          </div>
+        </div>
+      </div>
+      <audio id="audio-inst" preload="auto"></audio>
+      <audio id="audio-vocals" preload="auto"></audio>
+    </section>
+  </main>
+
+  <script>
+    (() => {
+      "use strict";
+      const ALLOWED_EXTS = new Set([".mp3", ".wav", ".m4a", ".ogg", ".flac"]);
+      const MAX_BYTES = 200 * 1024 * 1024;
+      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
+      const $ = (id) => document.getElementById(id);
+
+      const el = {
+        topbarTitle: $("topbar-title"), stageActions: $("stage-actions"), lrcDownload: $("lrc-download"),
+        newSongBtn: $("new-song-btn"), viewDrop: $("view-drop"), viewProc: $("view-processing"),
+        viewStage: $("view-stage"), dropzone: $("dropzone"), fileInput: $("file-input"),
+        pickBtn: $("pick-btn"), langSelect: $("lang-select"), dropError: $("drop-error"),
+        procTitle: $("proc-title"), procLang: $("proc-lang"), stageSep: $("stage-sep"),
+        stageAsr: $("stage-asr"), stageSepState: $("stage-sep-state"), stageAsrState: $("stage-asr-state"),
+        jobProgress: $("job-progress"), jobStatusMsg: $("job-status-msg"), jobPct: $("job-pct"),
+        lyricsStage: $("lyrics-stage"), lyricsList: $("lyrics-list"), vizCanvas: $("viz-canvas"),
+        playBtn: $("play-btn"), iconPlay: $("icon-play"), iconPause: $("icon-pause"),
+        timeCur: $("time-cur"), timeDur: $("time-dur"), seekSlider: $("seek-slider"),
+        vocalsSlider: $("vocals-slider"), vocalsReadout: $("vocals-readout"),
+        audioInst: $("audio-inst"), audioVocals: $("audio-vocals"),
+      };
+
+      const st = {
+        job: null, pollTimer: null, rafId: null, lines: [], lineEls: [], wordEls: [],
+        activeIdx: -1, duration: 0, hasVocals: false, seeking: false, manualScrollUntil: 0,
+        audioCtx: null, instGain: null, vocalsGain: null, analyser: null, vizData: null,
+      };
+
+      const fmtTime = (sec) => {
+        const s = Math.max(0, Math.floor(Number.isFinite(sec) ? sec : 0));
+        return `${Math.floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`;
+      };
+
+      function syncSlider(slider, valueText) {
+        const min = Number(slider.min || 0);
+        const max = Math.max(min + 0.0001, Number(slider.max || 100));
+        slider.style.setProperty("--attr-min", String(min));
+        slider.style.setProperty("--attr-max", String(max));
+        slider.style.setProperty("--control-value", slider.value);
+        if (valueText !== undefined) slider.setAttribute("aria-valuetext", valueText);
+      }
+
+      function showView(name) {
+        el.viewDrop.hidden = name !== "drop";
+        el.viewProc.hidden = name !== "processing";
+        el.viewStage.hidden = name !== "stage";
+        el.stageActions.hidden = name !== "stage";
+        if (name === "drop") { el.topbarTitle.textContent = "karaoke-anything"; document.title = "karaoke-anything"; }
+      }
+
+      const showError = (msg) => { el.dropError.textContent = msg; el.dropError.hidden = !msg; };
+      const clearPoll = () => { if (st.pollTimer !== null) { clearInterval(st.pollTimer); st.pollTimer = null; } };
+      const stopRaf = () => { if (st.rafId !== null) { cancelAnimationFrame(st.rafId); st.rafId = null; } };
+
+      function ensureAudioGraph() {
+        if (st.audioCtx) { if (st.audioCtx.state === "suspended") st.audioCtx.resume().catch(() => {}); return; }
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        const ctx = new Ctx(), analyser = ctx.createAnalyser();
+        analyser.fftSize = 1024; analyser.smoothingTimeConstant = 0.82;
+        const instGain = ctx.createGain(), vocalsGain = ctx.createGain();
+        instGain.gain.value = 1.0; vocalsGain.gain.value = Number(el.vocalsSlider.value) / 100;
+        el.audioInst.muted = false; el.audioInst.volume = 1.0;
+        el.audioVocals.muted = false; el.audioVocals.volume = 1.0;
+        ctx.createMediaElementSource(el.audioInst).connect(instGain).connect(analyser);
+        ctx.createMediaElementSource(el.audioVocals).connect(vocalsGain).connect(analyser);
+        analyser.connect(ctx.destination);
+        if (ctx.state === "suspended") ctx.resume().catch(() => {});
+        Object.assign(st, { audioCtx: ctx, instGain, vocalsGain, analyser, vizData: new Uint8Array(analyser.fftSize) });
+      }
+
+      function applyVocalsMix() {
+        const pct = Number(el.vocalsSlider.value), level = Math.max(0, Math.min(1, pct / 100));
+        syncSlider(el.vocalsSlider, `${pct}%`);
+        el.vocalsReadout.textContent = st.hasVocals ? `${pct}%` : "Off";
+        if (st.vocalsGain && st.audioCtx) st.vocalsGain.gain.setTargetAtTime(level, st.audioCtx.currentTime, 0.015);
+        else { el.audioVocals.volume = level; el.audioVocals.muted = level === 0; }
+      }
+
+      function setPlayUi(playing) {
+        el.iconPlay.hidden = playing; el.iconPause.hidden = !playing;
+        el.playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+      }
+
+      function stopPlayback() { stopRaf(); el.audioInst.pause(); el.audioVocals.pause(); setPlayUi(false); drawVisualizer(false); }
+
+      function resetToDrop(errMsg = "") {
+        clearPoll(); stopPlayback();
+        el.audioInst.removeAttribute("src"); el.audioVocals.removeAttribute("src");
+        el.audioInst.load(); el.audioVocals.load();
+        Object.assign(st, { job: null, lines: [], lineEls: [], wordEls: [], activeIdx: -1 });
+        el.lyricsList.textContent = ""; showView("drop"); showError(errMsg);
+      }
+
+      function seekTo(seconds) {
+        const clamped = Math.max(0, Math.min(st.duration || el.audioInst.duration || 0, seconds));
+        try { el.audioInst.currentTime = clamped; } catch (_) {}
+        if (st.hasVocals) { try { el.audioVocals.currentTime = clamped; } catch (_) {} }
+        el.seekSlider.value = String(clamped); syncSlider(el.seekSlider, fmtTime(clamped));
+        el.timeCur.textContent = fmtTime(clamped); updateLyricsAt(clamped, true);
+      }
+
+      async function togglePlayback() {
+        if (!st.job || st.job.status !== "ready") return;
+        ensureAudioGraph();
+        if (el.audioInst.paused) {
+          const atEnd = el.audioInst.ended || (st.duration > 0 && el.audioInst.currentTime >= st.duration - 0.05);
+          if (atEnd) {
+            try { el.audioInst.currentTime = 0; } catch (_) {}
+            if (st.hasVocals) { try { el.audioVocals.currentTime = 0; } catch (_) {} }
+          } else if (st.hasVocals) {
+            try { el.audioVocals.currentTime = el.audioInst.currentTime; } catch (_) {}
+          }
+          try {
+            await Promise.all([el.audioInst.play(), st.hasVocals ? el.audioVocals.play() : Promise.resolve()]);
+            setPlayUi(true); startRaf();
+          } catch (_) { stopPlayback(); }
+        } else { stopPlayback(); }
+      }
+
+      function buildLyrics(rawLines) {
+        el.lyricsList.textContent = "";
+        Object.assign(st, { lines: [], lineEls: [], wordEls: [], activeIdx: -1 });
+        if (!Array.isArray(rawLines) || rawLines.length === 0) {
+          const empty = document.createElement("p"); empty.className = "lyrics-empty";
+          empty.textContent = "Instrumental track — no lyrics detected.";
+          el.lyricsList.appendChild(empty); return;
+        }
+        const frag = document.createDocumentFragment();
+        rawLines.forEach((raw, idx) => {
+          const start = Number(raw.start) || 0, end = Number(raw.end) || start;
+          const words = Array.isArray(raw.words) && raw.words.length > 0
+            ? raw.words.map((w) => ({ text: String(w.text ?? w.word ?? ""), start: Number(w.start) || start, end: Number(w.end) || end, join: Boolean(w.join) }))
+            : [{ text: String(raw.text ?? ""), start, end, join: false }];
+          st.lines.push({ start, end, words });
+          const btn = document.createElement("button");
+          btn.type = "button"; btn.className = "line is-future"; btn.dataset.index = String(idx);
+          btn.addEventListener("click", () => { seekTo(start); if (el.audioInst.paused) togglePlayback(); });
+          const spans = words.map((w, wIdx) => {
+            const span = document.createElement("span"); span.className = "word";
+            const nextJoin = wIdx + 1 < words.length && words[wIdx + 1].join;
+            span.textContent = (wIdx < words.length - 1 && !nextJoin) ? `${w.text} ` : w.text;
+            btn.appendChild(span); return span;
+          });
+          st.lineEls.push(btn); st.wordEls.push(spans); frag.appendChild(btn);
+        });
+        el.lyricsList.appendChild(frag);
+      }
+
+      function findActiveLine(t) {
+        let lo = 0, hi = st.lines.length - 1, ans = -1;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (st.lines[mid].start <= t) { ans = mid; lo = mid + 1; } else { hi = mid - 1; }
+        }
+        return ans;
+      }
+
+      function setLineFill(idx, pct, sung) {
+        const spans = st.wordEls[idx];
+        if (!spans) return;
+        for (let i = 0; i < spans.length; i += 1) { spans[i].style.setProperty("--fill", pct); spans[i].classList.toggle("is-sung", sung); }
+      }
+
+      function updateLyricsAt(t, forceScroll) {
+        if (st.lines.length === 0) return;
+        const nextIdx = findActiveLine(t);
+        if (nextIdx !== st.activeIdx) {
+          for (let i = 0; i < st.lines.length; i += 1) {
+            const btn = st.lineEls[i];
+            if (i < nextIdx) { btn.className = "line is-past"; setLineFill(i, "100%", true); }
+            else if (i === nextIdx) { btn.className = "line is-active"; }
+            else { btn.className = "line is-future"; setLineFill(i, "0%", false); }
+          }
+          st.activeIdx = nextIdx;
+          if (nextIdx >= 0 && (forceScroll || performance.now() >= st.manualScrollUntil)) {
+            st.lineEls[nextIdx].scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
+          }
+        }
+        if (nextIdx >= 0) {
+          const words = st.lines[nextIdx].words, spans = st.wordEls[nextIdx], instant = reducedMotion.matches;
+          for (let i = 0; i < words.length; i += 1) {
+            const w = words[i];
+            const frac = t >= w.end ? 1 : (t > w.start ? (instant ? 1 : (t - w.start) / Math.max(0.02, w.end - w.start)) : 0);
+            spans[i].style.setProperty("--fill", `${(frac * 100).toFixed(1)}%`);
+            spans[i].classList.toggle("is-sung", frac >= 0.5);
+          }
+        }
+      }
+
+      function drawVisualizer(active) {
+        const canvas = el.vizCanvas, rect = canvas.getBoundingClientRect();
+        if (rect.width <= 0 || rect.height <= 0) return;
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const w = Math.round(rect.width * dpr), h = Math.round(rect.height * dpr);
+        if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+        const ctx = canvas.getContext("2d"), midY = h / 2;
+        ctx.clearRect(0, 0, w, h);
+        ctx.strokeStyle = "rgba(152, 150, 163, 0.22)"; ctx.lineWidth = dpr;
+        ctx.beginPath(); ctx.moveTo(0, midY); ctx.lineTo(w, midY); ctx.stroke();
+        if (!active || reducedMotion.matches || !st.analyser || !st.vizData) return;
+        st.analyser.getByteTimeDomainData(st.vizData);
+        ctx.strokeStyle = "rgba(242, 169, 59, 0.78)"; ctx.lineWidth = 1.6 * dpr; ctx.beginPath();
+        const step = w / (st.vizData.length - 1);
+        for (let i = 0; i < st.vizData.length; i += 1) {
+          const y = midY + ((st.vizData[i] - 128) / 128) * (h * 0.44);
+          if (i === 0) ctx.moveTo(0, y); else ctx.lineTo(i * step, y);
+        }
+        ctx.stroke();
+      }
+
+      function tick() {
+        const t = el.audioInst.currentTime || 0;
+        if (st.hasVocals && !el.audioVocals.paused && Math.abs(el.audioVocals.currentTime - t) > 0.04) el.audioVocals.currentTime = t;
+        if (!st.seeking) { el.seekSlider.value = String(t); syncSlider(el.seekSlider, fmtTime(t)); el.timeCur.textContent = fmtTime(t); }
+        updateLyricsAt(t, false); drawVisualizer(!el.audioInst.paused);
+        st.rafId = el.audioInst.paused ? null : requestAnimationFrame(tick);
+      }
+      const startRaf = () => { if (st.rafId === null) st.rafId = requestAnimationFrame(tick); };
+
+      function renderProcessing(job) {
+        showView("processing");
+        el.topbarTitle.textContent = job.title || "Processing";
+        document.title = `${job.title || "Processing"} — karaoke-anything`;
+        el.procTitle.textContent = job.title || "Preparing track";
+        el.procLang.textContent = String(job.language || "en").toUpperCase();
+        const pct = Math.round(Math.max(0, Math.min(1, Number(job.progress) || 0)) * 100);
+        if (job.status === "queued" && pct === 0) el.jobProgress.removeAttribute("value"); else el.jobProgress.value = pct;
+        el.jobPct.textContent = `${pct}%`; el.jobStatusMsg.textContent = job.message || "Working...";
+        const sepState = job.status === "transcribing" ? "done" : (job.status === "separating" ? "active" : "pending");
+        const asrState = job.status === "transcribing" ? "active" : "pending";
+        el.stageSep.dataset.state = sepState; el.stageAsr.dataset.state = asrState;
+        el.stageSepState.textContent = sepState === "done" ? "Done" : (sepState === "active" ? "Running" : "Queued");
+        el.stageAsrState.textContent = asrState === "active" ? "Running" : "Waiting";
+      }
+
+      function openStage(job) {
+        clearPoll(); stopPlayback(); st.job = job; st.hasVocals = Boolean(job.has_vocals); st.duration = Number(job.duration) || 0;
+        showView("stage");
+        el.topbarTitle.textContent = job.title || "Untitled";
+        document.title = `${job.title || "Untitled"} — karaoke-anything`;
+        el.lrcDownload.href = `/api/jobs/${job.id}/song.lrc`;
+        el.lrcDownload.setAttribute("download", `${job.title || "song"}.lrc`);
+        el.audioInst.src = `/api/jobs/${job.id}/audio/instrumental`;
+        if (st.hasVocals) el.audioVocals.src = `/api/jobs/${job.id}/audio/vocals`;
+        else { el.audioVocals.removeAttribute("src"); el.audioVocals.load(); }
+        el.vocalsSlider.disabled = !st.hasVocals; el.vocalsSlider.value = "0"; applyVocalsMix();
+        el.seekSlider.min = "0"; el.seekSlider.max = String(st.duration || 100); el.seekSlider.value = "0";
+        syncSlider(el.seekSlider, "0:00"); el.timeCur.textContent = "0:00"; el.timeDur.textContent = fmtTime(st.duration);
+        buildLyrics(job.lines || []); requestAnimationFrame(() => drawVisualizer(false));
+      }
+
+      function openJob(job) {
+        st.job = job;
+        if (job.status === "ready") return openStage(job);
+        if (job.status === "error") return resetToDrop(job.error || job.message || "Song processing failed.");
+        renderProcessing(job); clearPoll();
+        st.pollTimer = setInterval(async () => {
+          try {
+            const res = await fetch(`/api/jobs/${job.id}`, { cache: "no-store" });
+            if (!res.ok || !st.job || st.job.id !== job.id) return;
+            const latest = await res.json();
+            if (!st.job || st.job.id !== job.id) return;
+            if (latest.status === "ready") openStage(latest);
+            else if (latest.status === "error") resetToDrop(latest.error || latest.message || "Song processing failed.");
+            else renderProcessing(latest);
+          } catch (_) {}
+        }, 500);
+      }
+
+      async function uploadFile(file) {
+        if (!file) return;
+        showError("");
+        const dot = file.name.lastIndexOf("."), ext = dot >= 0 ? file.name.slice(dot).toLowerCase() : "";
+        if (!ALLOWED_EXTS.has(ext)) return showError("Unsupported format. Choose MP3, WAV, M4A, OGG, or FLAC.");
+        if (file.size === 0) return showError("Selected file is empty.");
+        if (file.size > MAX_BYTES) return showError("File exceeds the 200 MB limit.");
+        const lang = el.langSelect.value || "en";
+        renderProcessing({ title: file.name.replace(/\.[^.]+$/, ""), language: lang, status: "queued", progress: 0, message: "Uploading audio..." });
+        try {
+          const res = await fetch(`/api/jobs?language=${encodeURIComponent(lang)}`, {
+            method: "POST", headers: { "Content-Type": "application/octet-stream", "X-Filename": encodeURIComponent(file.name) }, body: file,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) return resetToDrop(data.error || `Upload failed (${res.status}).`);
+          openJob(data);
+        } catch (_) { resetToDrop("Could not reach local server."); }
+      }
+
+      el.pickBtn.addEventListener("click", () => el.fileInput.click());
+      el.fileInput.addEventListener("change", () => { const f = el.fileInput.files && el.fileInput.files[0]; el.fileInput.value = ""; uploadFile(f); });
+      el.dropzone.addEventListener("dragover", (e) => { e.preventDefault(); el.dropzone.classList.add("is-over"); });
+      el.dropzone.addEventListener("dragleave", (e) => { if (!el.dropzone.contains(e.relatedTarget)) el.dropzone.classList.remove("is-over"); });
+      el.dropzone.addEventListener("drop", (e) => { e.preventDefault(); el.dropzone.classList.remove("is-over"); uploadFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
+      el.newSongBtn.addEventListener("click", () => resetToDrop(""));
+      el.playBtn.addEventListener("click", togglePlayback);
+      el.audioInst.addEventListener("loadedmetadata", () => {
+        if (Number.isFinite(el.audioInst.duration) && el.audioInst.duration > 0) {
+          st.duration = el.audioInst.duration; el.seekSlider.max = String(st.duration);
+          syncSlider(el.seekSlider, fmtTime(el.audioInst.currentTime)); el.timeDur.textContent = fmtTime(st.duration);
+        }
+      });
+      el.audioInst.addEventListener("ended", stopPlayback);
+      el.seekSlider.addEventListener("pointerdown", () => { st.seeking = true; });
+      const endSeek = () => { st.seeking = false; };
+      window.addEventListener("pointerup", endSeek);
+      window.addEventListener("pointercancel", endSeek);
+      el.seekSlider.addEventListener("input", () => seekTo(Number(el.seekSlider.value)));
+      el.seekSlider.addEventListener("change", () => { st.seeking = false; seekTo(Number(el.seekSlider.value)); });
+      el.vocalsSlider.addEventListener("input", applyVocalsMix);
+      const pauseAutoScroll = () => { st.manualScrollUntil = performance.now() + 4000; };
+      el.lyricsStage.addEventListener("wheel", pauseAutoScroll, { passive: true });
+      el.lyricsStage.addEventListener("touchstart", pauseAutoScroll, { passive: true });
+      window.addEventListener("resize", () => drawVisualizer(!el.audioInst.paused));
+      document.addEventListener("keydown", (e) => {
+        if (el.viewStage.hidden) return;
+        const tag = e.target && e.target.tagName;
+        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.code === "Space") { if (tag === "BUTTON" || tag === "A") return; e.preventDefault(); togglePlayback(); }
+        else if (e.code === "ArrowLeft") { e.preventDefault(); seekTo((el.audioInst.currentTime || 0) - 5); }
+        else if (e.code === "ArrowRight") { e.preventDefault(); seekTo((el.audioInst.currentTime || 0) + 5); }
+      });
+
+      syncSlider(el.seekSlider, "0:00"); syncSlider(el.vocalsSlider, "0%");
+      fetch("/api/jobs", { cache: "no-store" })
+        .then((res) => (res.ok ? res.json() : { jobs: [] }))
+        .then((data) => { if (data.jobs && data.jobs.length > 0) openJob(data.jobs[0]); else showView("drop"); })
+        .catch(() => showView("drop"));
+    })();
+  </script>
+</body>
+</html>

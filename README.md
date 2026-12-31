@@ -92,8 +92,7 @@ Measured on **Apple M1 Pro, 16 GB unified memory** (macOS, `stem-fission` `v1-Sm
 | Web UI upload | 25 s (same clip) | CPU | ~159 s (`158.8 s`) | Run ~3 min later when contention was lower |
 | End-to-end | 45 s fixture | MPS | ~27 min (`27m 4s`; `user 4.88 s`, `sys 206.2 s`) | Heavy swapping under a concurrent GPU benchmark on 16 GB unified memory |
 
-<!-- Idle-machine MPS measurement: replace once measured on an idle host -->
-- `MPS 25 s clip: PENDING`
+MPS timing for the 25 s clip has not been measured yet.
 
 Separating code-/log-verified facts from likely host-side causes:
 

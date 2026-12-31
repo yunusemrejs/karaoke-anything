@@ -94,6 +94,9 @@
     .play-btn { width: 2.85rem; height: 2.85rem; border-radius: 50%; border: 0; background: var(--accent); color: #0b0b0e; display: grid; place-items: center; cursor: pointer; flex-shrink: 0; transition: background-color 140ms ease, transform 120ms ease; }
     .play-btn:hover { background: #f6b958; }
     .play-btn:active { transform: scale(0.96); }
+    .play-btn svg { display: block; pointer-events: none; }
+    .play-btn.is-playing #icon-play { display: none; }
+    .play-btn:not(.is-playing) #icon-pause { display: none; }
     .seek-group { display: grid; grid-template-columns: 3.4rem minmax(0, 1fr) 3.4rem; align-items: center; gap: 0.65rem; min-width: 0; }
     .time-readout { font-size: 0.8rem; color: var(--muted); }
     .time-readout.is-end { text-align: right; }
@@ -193,14 +196,14 @@
       <div class="deck">
         <canvas class="viz-canvas" id="viz-canvas" aria-hidden="true"></canvas>
         <div class="deck-controls">
-          <button type="button" class="play-btn" id="play-btn" aria-label="Play">
+          <button type="button" class="play-btn" id="play-btn" aria-label="Play" aria-pressed="false">
             <svg id="icon-play" width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true"><path d="M5 3.2L14.8 9 5 14.8V3.2z"/></svg>
             <svg id="icon-pause" width="18" height="18" viewBox="0 0 18 18" fill="currentColor" aria-hidden="true" hidden><rect x="4" y="3" width="3.6" height="12" rx="1"/><rect x="10.4" y="3" width="3.6" height="12" rx="1"/></svg>
           </button>
           <div class="seek-group">
             <span class="time-readout mono" id="time-cur">0:00</span>
             <label for="seek-slider" class="sr-only">Playback position</label>
-            <input type="range" id="seek-slider" min="0" max="100" step="0.05" value="0">
+            <input type="range" id="seek-slider" min="0" max="100" step="any" value="0">
             <span class="time-readout is-end mono" id="time-dur">0:00</span>
           </div>
           <div class="vocals-group">
@@ -240,7 +243,8 @@
 
       const st = {
         job: null, pollTimer: null, rafId: null, lines: [], lineEls: [], wordEls: [],
-        activeIdx: -1, duration: 0, hasVocals: false, seeking: false, manualScrollUntil: 0,
+        activeIdx: -1, duration: 0, hasVocals: false, seeking: false, seekTarget: null,
+        pendingSeek: null, manualScrollUntil: 0,
         audioCtx: null, instGain: null, vocalsGain: null, analyser: null, vizData: null,
       };
 
@@ -249,13 +253,24 @@
         return `${Math.floor(s / 60)}:${s % 60 < 10 ? "0" : ""}${s % 60}`;
       };
 
+      function getDuration() {
+        if (Number.isFinite(el.audioInst.duration) && el.audioInst.duration > 0) return el.audioInst.duration;
+        if (Number.isFinite(st.duration) && st.duration > 0) return st.duration;
+        const lastLineEnd = st.lines.length > 0 ? st.lines[st.lines.length - 1].end : 0;
+        return Number.isFinite(lastLineEnd) && lastLineEnd > 0 ? lastLineEnd : 0;
+      }
+
       function syncSlider(slider, valueText) {
-        const min = Number(slider.min || 0);
-        const max = Math.max(min + 0.0001, Number(slider.max || 100));
-        slider.style.setProperty("--attr-min", String(min));
-        slider.style.setProperty("--attr-max", String(max));
-        slider.style.setProperty("--control-value", slider.value);
+        const min = Number(slider.min || 0), max = Math.max(min + 0.0001, Number(slider.max || 100));
+        const raw = Number(slider.value), val = Number.isFinite(raw) ? Math.max(min, Math.min(max, raw)) : min;
+        slider.style.setProperty("--attr-min", String(min)); slider.style.setProperty("--attr-max", String(max));
+        slider.style.setProperty("--control-value", String(val));
         if (valueText !== undefined) slider.setAttribute("aria-valuetext", valueText);
+      }
+
+      function renderAt(t, forceScroll = false) {
+        el.seekSlider.value = String(t); syncSlider(el.seekSlider, fmtTime(t));
+        el.timeCur.textContent = fmtTime(t); updateLyricsAt(t, forceScroll);
       }
 
       function showView(name) {
@@ -296,8 +311,19 @@
       }
 
       function setPlayUi(playing) {
-        el.iconPlay.hidden = playing; el.iconPause.hidden = !playing;
-        el.playBtn.setAttribute("aria-label", playing ? "Pause" : "Play");
+        const isPlaying = Boolean(playing);
+        el.playBtn.classList.toggle("is-playing", isPlaying);
+        el.iconPlay.toggleAttribute("hidden", isPlaying); el.iconPause.toggleAttribute("hidden", !isPlaying);
+        el.playBtn.setAttribute("aria-label", isPlaying ? "Pause" : "Play");
+        el.playBtn.setAttribute("aria-pressed", isPlaying ? "true" : "false");
+      }
+
+      function syncVocalsTo(t, { resume = false, tolerance = 0.04 } = {}) {
+        if (!st.hasVocals || el.audioVocals.readyState < 1 || el.audioVocals.seeking) return;
+        const vocDur = Number.isFinite(el.audioVocals.duration) && el.audioVocals.duration > 0 ? el.audioVocals.duration : t;
+        const targetVoc = Math.max(0, Math.min(t, vocDur));
+        if (Math.abs((el.audioVocals.currentTime || 0) - targetVoc) > tolerance) { try { el.audioVocals.currentTime = targetVoc; } catch (_) {} }
+        if (resume && !el.audioInst.paused && el.audioVocals.paused && targetVoc < vocDur - 0.05) el.audioVocals.play().catch(() => {});
       }
 
       function stopPlayback() { stopRaf(); el.audioInst.pause(); el.audioVocals.pause(); setPlayUi(false); drawVisualizer(false); }
@@ -306,32 +332,41 @@
         clearPoll(); stopPlayback();
         el.audioInst.removeAttribute("src"); el.audioVocals.removeAttribute("src");
         el.audioInst.load(); el.audioVocals.load();
-        Object.assign(st, { job: null, lines: [], lineEls: [], wordEls: [], activeIdx: -1 });
+        Object.assign(st, { job: null, lines: [], lineEls: [], wordEls: [], activeIdx: -1, duration: 0, seeking: false, seekTarget: null, pendingSeek: null });
         el.lyricsList.textContent = ""; showView("drop"); showError(errMsg);
       }
 
       function seekTo(seconds) {
-        const clamped = Math.max(0, Math.min(st.duration || el.audioInst.duration || 0, seconds));
-        try { el.audioInst.currentTime = clamped; } catch (_) {}
-        if (st.hasVocals) { try { el.audioVocals.currentTime = clamped; } catch (_) {} }
-        el.seekSlider.value = String(clamped); syncSlider(el.seekSlider, fmtTime(clamped));
-        el.timeCur.textContent = fmtTime(clamped); updateLyricsAt(clamped, true);
+        if (!Number.isFinite(seconds)) return;
+        const dur = getDuration(), clamped = dur > 0 ? Math.max(0, Math.min(dur, seconds)) : Math.max(0, seconds);
+        st.seekTarget = clamped;
+        if (el.audioInst.readyState >= 1) {
+          st.pendingSeek = null;
+          if (Math.abs((el.audioInst.currentTime || 0) - clamped) > 0.001 || el.audioInst.seeking) { try { el.audioInst.currentTime = clamped; } catch (_) {} }
+        } else { st.pendingSeek = clamped; }
+        syncVocalsTo(clamped, { resume: !el.audioInst.paused, tolerance: 0.001 });
+        renderAt(clamped, true);
+        if (!st.seeking && !el.audioInst.seeking && st.pendingSeek === null) st.seekTarget = null;
+        setPlayUi(!el.audioInst.paused && !el.audioInst.ended);
       }
 
       async function togglePlayback() {
         if (!st.job || st.job.status !== "ready") return;
         ensureAudioGraph();
         if (el.audioInst.paused) {
-          const atEnd = el.audioInst.ended || (st.duration > 0 && el.audioInst.currentTime >= st.duration - 0.05);
-          if (atEnd) {
-            try { el.audioInst.currentTime = 0; } catch (_) {}
-            if (st.hasVocals) { try { el.audioVocals.currentTime = 0; } catch (_) {} }
-          } else if (st.hasVocals) {
-            try { el.audioVocals.currentTime = el.audioInst.currentTime; } catch (_) {}
-          }
+          const dur = getDuration(), cur = st.pendingSeek ?? el.audioInst.currentTime ?? 0;
+          const atEnd = el.audioInst.ended || (dur > 0 && cur >= dur - 0.05);
+          if (atEnd) { seekTo(0); }
+          else if (st.pendingSeek !== null && el.audioInst.readyState >= 1) {
+            const target = Math.max(0, dur > 0 ? Math.min(dur, st.pendingSeek) : st.pendingSeek);
+            st.pendingSeek = null;
+            try { el.audioInst.currentTime = target; } catch (_) {}
+            syncVocalsTo(target, { tolerance: 0.001 });
+          } else { syncVocalsTo(el.audioInst.currentTime || 0, { tolerance: 0.001 }); }
           try {
-            await Promise.all([el.audioInst.play(), st.hasVocals ? el.audioVocals.play() : Promise.resolve()]);
-            setPlayUi(true); startRaf();
+            const instP = el.audioInst.play(), vocP = st.hasVocals ? el.audioVocals.play().catch(() => {}) : Promise.resolve();
+            await instP; await vocP;
+            if (!el.audioInst.paused && !el.audioInst.ended) { setPlayUi(true); startRaf(); } else setPlayUi(false);
           } catch (_) { stopPlayback(); }
         } else { stopPlayback(); }
       }
@@ -382,18 +417,18 @@
 
       function updateLyricsAt(t, forceScroll) {
         if (st.lines.length === 0) return;
+        const prevIdx = st.activeIdx;
         const nextIdx = findActiveLine(t);
-        if (nextIdx !== st.activeIdx) {
-          for (let i = 0; i < st.lines.length; i += 1) {
+        if (nextIdx !== prevIdx) {
+          const start = Math.max(0, Math.min(prevIdx, nextIdx));
+          const end = Math.min(st.lines.length - 1, Math.max(prevIdx, nextIdx));
+          for (let i = start; i <= end; i += 1) {
             const btn = st.lineEls[i];
             if (i < nextIdx) { btn.className = "line is-past"; setLineFill(i, "100%", true); }
             else if (i === nextIdx) { btn.className = "line is-active"; }
             else { btn.className = "line is-future"; setLineFill(i, "0%", false); }
           }
           st.activeIdx = nextIdx;
-          if (nextIdx >= 0 && (forceScroll || performance.now() >= st.manualScrollUntil)) {
-            st.lineEls[nextIdx].scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
-          }
         }
         if (nextIdx >= 0) {
           const words = st.lines[nextIdx].words, spans = st.wordEls[nextIdx], instant = reducedMotion.matches;
@@ -403,6 +438,11 @@
             spans[i].style.setProperty("--fill", `${(frac * 100).toFixed(1)}%`);
             spans[i].classList.toggle("is-sung", frac >= 0.5);
           }
+          if (forceScroll || (nextIdx !== prevIdx && performance.now() >= st.manualScrollUntil)) {
+            st.lineEls[nextIdx].scrollIntoView({ block: "center", behavior: reducedMotion.matches ? "auto" : "smooth" });
+          }
+        } else if (forceScroll && st.lineEls.length > 0) {
+          el.lyricsStage.scrollTo({ top: 0, behavior: reducedMotion.matches ? "auto" : "smooth" });
         }
       }
 
@@ -428,8 +468,11 @@
       }
 
       function tick() {
-        const t = el.audioInst.currentTime || 0;
-        if (st.hasVocals && !el.audioVocals.paused && Math.abs(el.audioVocals.currentTime - t) > 0.04) el.audioVocals.currentTime = t;
+        const audioT = el.audioInst.currentTime || 0;
+        const holdSeek = st.seeking || el.audioInst.seeking || st.pendingSeek !== null;
+        if (!holdSeek) st.seekTarget = null;
+        const t = (holdSeek && st.seekTarget !== null) ? st.seekTarget : audioT;
+        if (!el.audioInst.paused && !holdSeek) syncVocalsTo(audioT, { resume: true, tolerance: 0.08 });
         if (!st.seeking) { el.seekSlider.value = String(t); syncSlider(el.seekSlider, fmtTime(t)); el.timeCur.textContent = fmtTime(t); }
         updateLyricsAt(t, false); drawVisualizer(!el.audioInst.paused);
         st.rafId = el.audioInst.paused ? null : requestAnimationFrame(tick);
@@ -453,7 +496,8 @@
       }
 
       function openStage(job) {
-        clearPoll(); stopPlayback(); st.job = job; st.hasVocals = Boolean(job.has_vocals); st.duration = Number(job.duration) || 0;
+        clearPoll(); stopPlayback();
+        Object.assign(st, { job, hasVocals: Boolean(job.has_vocals), duration: Number(job.duration) || 0, seeking: false, seekTarget: null, pendingSeek: null });
         showView("stage");
         el.topbarTitle.textContent = job.title || "Untitled";
         document.title = `${job.title || "Untitled"} — karaoke-anything`;
@@ -463,9 +507,13 @@
         if (st.hasVocals) el.audioVocals.src = `/api/jobs/${job.id}/audio/vocals`;
         else { el.audioVocals.removeAttribute("src"); el.audioVocals.load(); }
         el.vocalsSlider.disabled = !st.hasVocals; el.vocalsSlider.value = "0"; applyVocalsMix();
-        el.seekSlider.min = "0"; el.seekSlider.max = String(st.duration || 100); el.seekSlider.value = "0";
-        syncSlider(el.seekSlider, "0:00"); el.timeCur.textContent = "0:00"; el.timeDur.textContent = fmtTime(st.duration);
-        buildLyrics(job.lines || []); requestAnimationFrame(() => drawVisualizer(false));
+        buildLyrics(job.lines || []);
+        const dur = getDuration();
+        if (dur > 0) st.duration = dur;
+        el.seekSlider.min = "0"; el.seekSlider.max = String(dur || 100); el.seekSlider.value = "0";
+        syncSlider(el.seekSlider, "0:00"); el.timeCur.textContent = "0:00"; el.timeDur.textContent = fmtTime(dur);
+        updateLyricsAt(0, false);
+        requestAnimationFrame(() => drawVisualizer(false));
       }
 
       function openJob(job) {
@@ -512,15 +560,30 @@
       el.dropzone.addEventListener("drop", (e) => { e.preventDefault(); el.dropzone.classList.remove("is-over"); uploadFile(e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0]); });
       el.newSongBtn.addEventListener("click", () => resetToDrop(""));
       el.playBtn.addEventListener("click", togglePlayback);
-      el.audioInst.addEventListener("loadedmetadata", () => {
+      const syncDurationFromAudio = () => {
         if (Number.isFinite(el.audioInst.duration) && el.audioInst.duration > 0) {
-          st.duration = el.audioInst.duration; el.seekSlider.max = String(st.duration);
-          syncSlider(el.seekSlider, fmtTime(el.audioInst.currentTime)); el.timeDur.textContent = fmtTime(st.duration);
+          st.duration = el.audioInst.duration; el.seekSlider.max = String(st.duration); el.timeDur.textContent = fmtTime(st.duration);
         }
+        if (st.pendingSeek !== null && el.audioInst.readyState >= 1) { const target = st.pendingSeek; st.pendingSeek = null; seekTo(target); }
+        else { const cur = st.seekTarget ?? el.audioInst.currentTime ?? 0; el.seekSlider.value = String(cur); syncSlider(el.seekSlider, fmtTime(cur)); }
+      };
+      el.audioInst.addEventListener("loadedmetadata", syncDurationFromAudio);
+      el.audioInst.addEventListener("durationchange", syncDurationFromAudio);
+      el.audioVocals.addEventListener("loadedmetadata", () => syncVocalsTo(st.pendingSeek ?? st.seekTarget ?? el.audioInst.currentTime ?? 0, { resume: !el.audioInst.paused, tolerance: 0.001 }));
+      el.audioInst.addEventListener("play", () => { setPlayUi(true); startRaf(); });
+      el.audioInst.addEventListener("pause", () => { stopRaf(); if (st.hasVocals && !el.audioVocals.paused) el.audioVocals.pause(); setPlayUi(false); drawVisualizer(false); });
+      el.audioInst.addEventListener("ended", () => { stopPlayback(); const dur = getDuration(); if (dur > 0) renderAt(dur, false); });
+      el.audioInst.addEventListener("seeked", () => {
+        const t = el.audioInst.currentTime || 0;
+        if (!st.seeking) { st.seekTarget = null; renderAt(t, false); }
+        syncVocalsTo(t, { resume: !el.audioInst.paused, tolerance: 0.04 });
+        setPlayUi(!el.audioInst.paused && !el.audioInst.ended);
       });
-      el.audioInst.addEventListener("ended", stopPlayback);
+      el.audioInst.addEventListener("timeupdate", () => {
+        if (!st.seeking && !el.audioInst.seeking && st.pendingSeek === null && el.audioInst.paused) renderAt(el.audioInst.currentTime || 0, false);
+      });
       el.seekSlider.addEventListener("pointerdown", () => { st.seeking = true; });
-      const endSeek = () => { st.seeking = false; };
+      const endSeek = () => { if (!st.seeking) return; st.seeking = false; if (!el.audioInst.seeking && st.pendingSeek === null) st.seekTarget = null; };
       window.addEventListener("pointerup", endSeek);
       window.addEventListener("pointercancel", endSeek);
       el.seekSlider.addEventListener("input", () => seekTo(Number(el.seekSlider.value)));
@@ -532,11 +595,13 @@
       window.addEventListener("resize", () => drawVisualizer(!el.audioInst.paused));
       document.addEventListener("keydown", (e) => {
         if (el.viewStage.hidden) return;
-        const tag = e.target && e.target.tagName;
-        if (tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA") return;
-        if (e.code === "Space") { if (tag === "BUTTON" || tag === "A") return; e.preventDefault(); togglePlayback(); }
-        else if (e.code === "ArrowLeft") { e.preventDefault(); seekTo((el.audioInst.currentTime || 0) - 5); }
-        else if (e.code === "ArrowRight") { e.preventDefault(); seekTo((el.audioInst.currentTime || 0) + 5); }
+        const target = e.target, tag = target && target.tagName, isRange = tag === "INPUT" && target.type === "range";
+        if ((tag === "INPUT" && !isRange) || tag === "SELECT" || tag === "TEXTAREA") return;
+        if (e.code === "Space") {
+          if (((tag === "BUTTON" && target !== el.playBtn && !target.classList.contains("line")) || tag === "A")) return;
+          e.preventDefault(); if (!e.repeat) togglePlayback();
+        } else if (e.code === "ArrowLeft" && !isRange) { e.preventDefault(); seekTo((st.pendingSeek ?? st.seekTarget ?? el.audioInst.currentTime ?? 0) - 5); }
+        else if (e.code === "ArrowRight" && !isRange) { e.preventDefault(); seekTo((st.pendingSeek ?? st.seekTarget ?? el.audioInst.currentTime ?? 0) + 5); }
       });
 
       syncSlider(el.seekSlider, "0:00"); syncSlider(el.vocalsSlider, "0%");

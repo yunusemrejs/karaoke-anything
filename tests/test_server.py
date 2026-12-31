@@ -310,3 +310,25 @@ def test_security_rejects_oversized_content_length_413(security_server: tuple[in
         assert resp.status == 413
     finally:
         conn.close()
+
+
+def test_web_ui_play_pause_and_seek_contracts(security_server: tuple[int, str]) -> None:
+    """Static regression checks for SVG play/pause icon toggling and seek state sync."""
+    port, _ = security_server
+    status, _, body = _request(port, "GET", "/")
+    assert status == 200
+    html = body.decode("utf-8")
+
+    # SVGElement lacks HTMLElement.prototype.hidden — never regress to `.hidden =` on SVG icons
+    assert "el.iconPlay.hidden" not in html
+    assert "el.iconPause.hidden" not in html
+    assert 'toggleAttribute("hidden"' in html
+    assert ".play-btn.is-playing #icon-play" in html
+    assert ".play-btn:not(.is-playing) #icon-pause" in html
+    assert 'aria-pressed="false"' in html
+
+    # Playback & seek event wiring
+    for event_name in ('"play"', '"pause"', '"ended"', '"seeked"', '"loadedmetadata"', '"input"', '"change"'):
+        assert event_name in html
+    assert "st.pendingSeek" in html
+    assert "st.seekTarget" in html

@@ -80,7 +80,26 @@ flowchart LR
 - `stem-fission`'s own CLI defaults to CUDA or CPU. `karaoke-anything` explicitly selects `mps` whenever `torch.backends.mps.is_available()` is true (override with `--device cpu` or `KARAOKE_DEVICE=cpu`).
 - Built for 16 GB unified memory machines: uses `v1-Small`, runs separation first, explicitly frees the model/tensors and calls `torch.mps.empty_cache()` before loading TinyASR.
 - Local weights in `./weights/` (`stem-fission-v1-Small-encoder-da2aaa09.pt`, `stem-fission-v1-Small-separator-967e9642.pt`) are picked up automatically without re-downloading.
-- *Runtime timings:* not yet benchmarked on this machine (measure on your hardware with `time .venv/bin/karaoke fixtures/wikipedia-song-45s.mp3`).
+- See [Performance](#performance) below for measured timings on Apple M1 Pro (16 GB) and unified-memory notes.
+
+## Performance
+
+Measured on **Apple M1 Pro, 16 GB unified memory** (macOS, `stem-fission` `v1-Small`, TinyASR `en-es-it-pt`):
+
+| Run | Clip | Device | Real time | Notes |
+| --- | --- | --- | --- | --- |
+| CLI | 25 s | CPU | ~550 s (`user 232.46 s`, `sys 335.92 s`) | Stem separation ~548 s, TinyASR + LRC ~2 s; concurrent host load / memory contention |
+| Web UI upload | 25 s (same clip) | CPU | ~159 s (`158.8 s`) | Run ~3 min later when contention was lower |
+| End-to-end | 45 s fixture | MPS | ~27 min (`27m 4s`; `user 4.88 s`, `sys 206.2 s`) | Heavy swapping under a concurrent GPU benchmark on 16 GB unified memory |
+
+<!-- Idle-machine MPS measurement: replace once measured on an idle host -->
+- `MPS 25 s clip: PENDING`
+
+Separating code-/log-verified facts from likely host-side causes:
+
+- **Verified (code & logs — pipeline parity):** CLI and Web UI execute the exact same `process_song()` pipeline (`v1-Small`, `torch.inference_mode()`, single model load, identical 8 PyTorch CPU threads / 4 TinyASR threads, byte-for-byte identical `song.lrc` output). Over 99% of runtime is spent inside `stem-fission` vocal separation; TinyASR takes ~2 s.
+- **Verified (code — MPS memory pressure):** `stem-fission` defaults to `float32` on MPS (~1.77 GB weights, with a ~2× unified-memory spike during the `cpu -> mps` weight load) and processes audio in 8 s chunks (8 chunks for 25 s, 13 chunks for 45 s), which interacts badly with 16 GB unified RAM when another GPU- or memory-heavy job is running.
+- **Likely cause (hypothesis, not retroactively provable without system load traces):** The 550 s vs. 159 s CLI/Web UI gap reflects host-side memory/CPU contention during the CLI window (evidenced by `sys 335.92 s > user 232.46 s` and ~0.42 effective user cores) plus a warm OS page cache for the 1.77 GB weight files, rather than any speed advantage in the Web UI code.
 
 ## Honest limitations
 
